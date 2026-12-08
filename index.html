@@ -1634,7 +1634,9 @@ function renderMas(){var el=$("vmas"),me=USER?USER.email:"",nm=USER?(USER.displa
   var low=INS.filter(function(it){return stockOf(it).low}).length;
   var h='<div class="vhead"><button class="back press" id="mback" aria-label="Volver">'+IC.back+'</button><span class="tt">Más</span></div><div class="vin" style="gap:12px">'+
   '<div class="kp" style="flex-direction:row;align-items:center;gap:12px"><span class="av" style="background:var(--w);width:52px;height:52px;border-radius:26px;font-size:20px">'+esc(ini(nm))+'</span><span style="display:flex;flex-direction:column;min-width:0"><span class="q" style="font-size:18px">'+esc(nm)+'</span><span class="m" style="font-size:12px;overflow:hidden;text-overflow:ellipsis">'+esc(me)+'</span></span></div>'+
-  (TEAM.length?'<div class="kp" style="gap:6px"><span class="m" style="font-size:12px">Equipo con acceso</span>'+TEAM.map(function(e){return '<span style="font-size:13px;overflow:hidden;text-overflow:ellipsis">'+esc(e)+'</span>'}).join("")+'</div>':'')+
+  ((TEAM.length||esDueno())?'<div class="kp" style="gap:8px"><span class="m" style="font-size:12px">Equipo con acceso</span>'+
+    (TEAM.length?TEAM.map(function(e,i){return '<div style="display:flex;align-items:center;gap:8px"><span style="flex:1;font-size:13px;overflow:hidden;text-overflow:ellipsis">'+esc(e)+'</span>'+(esDueno()?'<button class="press" data-tq="'+i+'" aria-label="Quitar acceso" style="min-width:44px;height:36px;border-radius:12px;border:1px solid var(--ln);background:none;color:var(--m);font:inherit;font-size:12px">Quitar</button>':'')+'</div>'}).join(""):'<span class="m" style="font-size:13px">Por ahora solo vos.</span>')+
+    (esDueno()?'<button class="btn alt press" id="m-team" style="height:46px;font-size:14px;margin-top:4px">'+IC.plus+' Agregar persona</button>':'')+'</div>':'')+
   '<div style="display:flex;flex-direction:column">'+
   row("m-rv",IC.wa2,"Enlace de reservas","mandar a un cliente")+
   row("m-ins",IC.drop,"Insumos",low?low+" por acabarse":"al día")+
@@ -1652,6 +1654,8 @@ function renderMas(){var el=$("vmas"),me=USER?USER.email:"",nm=USER?(USER.displa
   $("m-meta").onclick=function(){metaSheet(META[mesKey()]||0)};
   $("m-msg").onclick=function(){goView("msg",null,true)};
   $("m-xls").onclick=respaldo;
+  if($("m-team"))$("m-team").onclick=teamAdd;
+  Array.prototype.forEach.call(el.querySelectorAll("[data-tq]"),function(b){b.onclick=function(){teamQuitar(TEAM[+b.dataset.tq])}});
 
   $("m-out").onclick=function(){if(DEMO)location.href=location.pathname;else AUTH.signOut()};
   $("m-sinpe").onclick=function(){formSheet("Datos de SINPE",[["sinpe","Número",SINPE,"tel"],["titular","A nombre de",TITULAR,"text"]],function(v){saveAj(v)})};
@@ -1664,6 +1668,38 @@ function formSheet(t,fields,ok,note,gps){$("sheetc").innerHTML='<div style="disp
   '<button class="btn press" id="fok">Guardar</button></div>';showSheet();
   if(gps)$("fgps").onclick=gps;
   $("fok").onclick=function(){var v={};Array.prototype.forEach.call($("sheetc").querySelectorAll("[data-f]"),function(i){v[i.dataset.f]=i.value.trim().slice(0,300)});hideSheet();ok(v);toast("Guardado")}}
+/* EQUIPO (7 dic): el dueño agrega o quita personas desde Más, sin entrar a Firebase. Las reglas ya dejan escribir `team` solo al dueño. */
+var OWNER="jersan06500@gmail.com";
+function esDueno(){return DEMO||!!(USER&&String(USER.email||"").toLowerCase()===OWNER)}
+var APPURL=location.origin+location.pathname.replace(/[^\/]*$/,"");
+function teamAdd(){
+  $("sheetc").innerHTML='<div style="display:flex;flex-direction:column;gap:12px"><span class="q" style="font-size:20px">Agregar persona</span>'+
+  '<label style="display:flex;flex-direction:column;gap:6px"><span class="m" style="font-size:12px">Su correo de Google (Gmail)</span><input id="tmail" type="email" inputmode="email" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="nombre@gmail.com" style="height:52px;border-radius:16px;border:1px solid var(--ln);background:var(--bg);color:var(--c);font:inherit;font-size:16px;padding:0 14px"></label>'+
+  '<span class="m" style="font-size:12px">Tiene que ser el mismo correo con el que va a tocar "Entrar con Google". Va a poder ver y usar toda la app, menos agregar o quitar gente.</span>'+
+  '<span id="terr" style="font-size:13px;color:var(--r);display:none"></span>'+
+  '<button class="btn press" id="tok">Dar acceso</button></div>';showSheet();
+  $("tok").onclick=function(){var m=$("tmail").value.trim().toLowerCase(),er=$("terr");
+    var mal=function(t){er.textContent=t;er.style.display="block"};
+    if(!/^[^\s@]+@[^\s@]+\.[a-z]{2,}$/.test(m))return mal("Ese correo no se ve bien. Revisalo.");
+    if(m===OWNER)return mal("Ese es tu correo: vos ya tenés acceso.");
+    if(TEAM.indexOf(m)>=0)return mal("Esa persona ya tiene acceso.");
+    var listo=function(){if(TEAM.indexOf(m)<0)TEAM.push(m);TEAM.sort();renderMas();teamListo(m)};
+    if(DEMO){listo();return}
+    $("tok").disabled=true;$("tok").textContent="Guardando…";
+    DB.collection("team").doc(m).set({at:Date.now(),by:USER.email}).then(listo).catch(function(){$("tok").disabled=false;$("tok").textContent="Dar acceso";mal("No se pudo guardar. Revisá la señal y probá otra vez.")})}}
+function teamListo(m){var msg="¡Hola! Ya tenés acceso a la app de GlassDetailingCR. Abrí este enlace, tocá \"Entrar con Google\" con tu correo "+m+" y después agregala a la pantalla de inicio: "+APPURL;
+  $("sheetc").innerHTML='<div style="display:flex;flex-direction:column;gap:12px"><span class="q" style="font-size:20px">¡Listo!</span><span style="font-size:14px">'+esc(m)+' ya puede entrar a la app.</span>'+
+  '<div class="note" style="color:var(--c)">'+esc(msg)+'</div>'+
+  '<a class="btn press" target="_blank" rel="noopener" href="https://wa.me/?text='+encodeURIComponent(msg)+'" id="twa">'+IC.wa+' Mandarle el enlace por WhatsApp</a>'+
+  '<button class="btn alt press" id="tfin">Cerrar</button></div>';
+  $("twa").onclick=function(){setTimeout(hideSheet,400)};$("tfin").onclick=hideSheet}
+function teamQuitar(m){if(!m)return;
+  $("sheetc").innerHTML='<div style="display:flex;flex-direction:column;gap:12px"><span class="q" style="font-size:20px">¿Quitarle el acceso?</span><span style="font-size:14px">'+esc(m)+' ya no va a poder entrar a la app. Lo que hizo se queda guardado.</span>'+
+  '<button class="btn alt press" id="tqok" style="color:var(--r);border-color:var(--r)">Quitar acceso</button><button class="btn alt press" id="tqno">No, dejarlo</button></div>';showSheet();
+  $("tqno").onclick=hideSheet;
+  $("tqok").onclick=function(){var fin=function(){TEAM=TEAM.filter(function(e){return e!==m});hideSheet();renderMas();toast("Acceso quitado")};
+    if(DEMO){fin();return}
+    DB.collection("team").doc(m).delete().then(fin).catch(function(){hideSheet();toast("No se pudo quitar. Probá otra vez.")})}}
 function listenTeam(){if(DEMO||!DB)return;DB.collection("team").get().then(function(sn){TEAM=sn.docs.map(function(d){return d.id})}).catch(function(){})}
 
 /* MENSAJES DE WHATSAPP EDITABLES (r_config/mensajes). Comodines entre llaves. */
